@@ -387,7 +387,8 @@ public class AutoPromoService : BackgroundService
         return Regex.Replace(
             htmlText,
             @"@[A-Za-z0-9_]{4,}",
-            m => $"<a href=\"https://t.me{m.Value.Substring(1)}\">{m.Value}</a>");
+           m => $"<a href=\"https://t.me/{m.Value.Substring(1)}\">{m.Value}</a>");
+
     }
     private static async Task<string> TranslateFullTextToChineseAsync(HttpClient c, string text)
     {
