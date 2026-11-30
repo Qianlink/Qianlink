@@ -5,7 +5,8 @@ using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<DeskStore>();
-builder.Services.AddHostedService<AutoPromoService>();
+builder.Services.AddSingleton<AutoPromoService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<AutoPromoService>());
 
 var app = builder.Build();
 app.UseDefaultFiles();
@@ -64,6 +65,13 @@ app.MapPost("/api/settings", (DeskStore s, SettingsUpdateReq req) =>
 {
     if (!s.CheckPassword(req.Password)) return Results.Unauthorized();
     s.UpdateSettings(req.Settings);
+    return Results.Ok(new { ok = true });
+});
+
+app.MapPost("/api/admin/test-promo", async (DeskStore s, AutoPromoService promo, PassReq req) =>
+{
+    if (!s.CheckPassword(req.Password)) return Results.Unauthorized();
+    await promo.SendPromoOnceAsync();
     return Results.Ok(new { ok = true });
 });
 
@@ -332,6 +340,7 @@ public class DeskStore
 public class AutoPromoService : BackgroundService
 {
     private readonly DeskStore _store;
+    private int _tick = 0;
     public AutoPromoService(DeskStore store) { _store = store; }
 
     private static string FormatStarBankList(string rawText, int tick)
@@ -372,62 +381,60 @@ public class AutoPromoService : BackgroundService
         return sb.ToString().Trim();
     }
 
+    public async Task SendPromoOnceAsync(CancellationToken ct = default)
+    {
+        using var c = new HttpClient();
+        string apiBase = "https://" + "api.telegram.org" + "/bot" + _store.BotToken;
+        _store.CleanupOldRecords();
+        dynamic st = _store.GetPublicState();
+        Dictionary<string, decimal> r = st.rates;
+        Dictionary<string, decimal> m = st.minLimits;
+        AppSettings cfg = st.settings;
+
+        string msg = $"🔥 <b>QIANLINK LIVE USDT ⇄ INR DESK</b>\n\n" +
+                     $"🚀 <b>Best Live USDT ⇄ INR Exchange Rates! Instant INR Payout &amp; 24/7 Desk Support.</b>\n\n" +
+                     $"🎮 Gaming Fund: <b>₹{r["gaming"]}</b> (Min {m["gaming"]} USDT)\n" +
+                     $"📈 Stock Fund: <b>₹{r["stock"]}</b> (Min {m["stock"]} USDT)\n" +
+                     $"🔄 Mix Fund: <b>₹{r["mix"]}</b> (Min {m["mix"]} USDT)\n" +
+                     $"🔴 Red Fund: <b>₹{r["pure"]}</b> (Min {m["pure"]} USDT)\n\n" +
+                     $"⚡ <b>Instant INR Settlement | 100% Safe Desk</b>";
+        var kb = new
+        {
+            inline_keyboard = new[]
+            {
+                new[] { new { text = "💱 Start USDT Work / Exchange", url = cfg.ExchangeLink } },
+                new[] { new { text = "💬 Any Enquiry / Live Support", url = cfg.EnquiryLink } }
+            }
+        };
+        var form = new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("chat_id", _store.PromoTarget),
+            new KeyValuePair<string, string>("text", msg),
+            new KeyValuePair<string, string>("parse_mode", "HTML"),
+            new KeyValuePair<string, string>("reply_markup", JsonSerializer.Serialize(kb))
+        });
+        await c.PostAsync(apiBase + "/sendMessage", form, ct);
+
+        if (!string.IsNullOrWhiteSpace(cfg.PromoText))
+        {
+            await Task.Delay(1000, ct);
+            string styledBanks = FormatStarBankList(cfg.PromoText, _tick++);
+            var form2 = new FormUrlEncodedContent(new[]
+            {
+                new KeyValuePair<string, string>("chat_id", _store.PromoTarget),
+                new KeyValuePair<string, string>("text", styledBanks),
+                new KeyValuePair<string, string>("parse_mode", "HTML")
+            });
+            await c.PostAsync(apiBase + "/sendMessage", form2, ct);
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Delay(10000, stoppingToken);
-        using var c = new HttpClient();
-        string apiBase = "https://" + "api.telegram.org" + "/bot" + _store.BotToken;
-        int tick = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
-            try
-            {
-                if (_store.IsDeskOpen)
-                {
-                    _store.CleanupOldRecords();
-                    dynamic st = _store.GetPublicState();
-                    Dictionary<string, decimal> r = st.rates;
-                    Dictionary<string, decimal> m = st.minLimits;
-                    AppSettings cfg = st.settings;
-                    string msg = $"🔥 <b>QIANLINK LIVE USDT ⇄ INR DESK</b>\n\n" +
-                                 $"🚀 <b>Best Live USDT ⇄ INR Exchange Rates! Instant INR Payout &amp; 24/7 Desk Support.</b>\n\n" +
-                                 $"🎮 Gaming Fund: <b>₹{r["gaming"]}</b> (Min {m["gaming"]} USDT)\n" +
-                                 $"📈 Stock Fund: <b>₹{r["stock"]}</b> (Min {m["stock"]} USDT)\n" +
-                                 $"🔄 Mix Fund: <b>₹{r["mix"]}</b> (Min {m["mix"]} USDT)\n" +
-                                 $"🔴 Red Fund: <b>₹{r["pure"]}</b> (Min {m["pure"]} USDT)\n\n" +
-                                 $"⚡ <b>Instant INR Settlement | 100% Safe Desk</b>";
-                    var kb = new
-                    {
-                        inline_keyboard = new[]
-                        {
-                            new[] { new { text = "💱 Start USDT Work / Exchange", url = cfg.ExchangeLink } },
-                            new[] { new { text = "💬 Any Enquiry / Live Support", url = cfg.EnquiryLink } }
-                        }
-                    };
-                    var form = new FormUrlEncodedContent(new[]
-                    {
-                        new KeyValuePair<string, string>("chat_id", _store.PromoTarget),
-                        new KeyValuePair<string, string>("text", msg),
-                        new KeyValuePair<string, string>("parse_mode", "HTML"),
-                        new KeyValuePair<string, string>("reply_markup", JsonSerializer.Serialize(kb))
-                    });
-                    await c.PostAsync(apiBase + "/sendMessage", form, stoppingToken);
-
-                    if (!string.IsNullOrWhiteSpace(cfg.PromoText))
-                    {
-                        await Task.Delay(1000, stoppingToken);
-                        string styledBanks = FormatStarBankList(cfg.PromoText, tick++);
-                        var form2 = new FormUrlEncodedContent(new[]
-                        {
-                            new KeyValuePair<string, string>("chat_id", _store.PromoTarget),
-                            new KeyValuePair<string, string>("text", styledBanks),
-                            new KeyValuePair<string, string>("parse_mode", "HTML")
-                        });
-                        await c.PostAsync(apiBase + "/sendMessage", form2, stoppingToken);
-                    }
-                }
-            }
-            catch { }
+            try { if (_store.IsDeskOpen) await SendPromoOnceAsync(stoppingToken); } catch { }
             await Task.Delay(TimeSpan.FromMinutes(20), stoppingToken);
         }
     }
