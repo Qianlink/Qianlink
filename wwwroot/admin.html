@@ -55,6 +55,8 @@
     <label>Button 1 Link</label><input type="text" id="s_ex" />
     <label>Button 2 Link</label><input type="text" id="s_enq" />
     <button type="button" class="btn btn-blue" onclick="saveSettings()">💾 Save Settings</button>
+   <button type="button" class="btn btn-amber" style="margin-top:8px;" onclick="fetch('/api/admin/test-promo',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:adminPwd})}).then(r=>alert(r.ok?'✅ Promo Sent to Group!':'❌ Error!'))">🚀 Send Promo Now (Test in Group)</button>
+
   </div>
 
   <div class="card">
