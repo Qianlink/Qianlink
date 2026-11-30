@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -335,16 +336,40 @@ public class AutoPromoService : BackgroundService
 
     private static string FormatStarBankList(string rawText, int tick)
     {
-        var stars = new[] { "🌟", "💫", "✨", "⭐", "🌠", "💎" };
-        var lines = rawText.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        var formatted = new List<string>();
-        for (int i = 0; i < lines.Length; i++)
+        var stars = new[] { "🌟", "✨", "💎", "⭐" };
+        var lines = rawText.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+        var sb = new StringBuilder();
+        bool inQuote = false;
+        int starIdx = 0;
+
+        foreach (var rawLine in lines)
         {
-            var clean = WebUtility.HtmlEncode(lines[i].Trim());
-            var star = stars[(i + tick) % stars.Length];
-            formatted.Add($"{star} <b><code>{clean}</code></b>");
+            var trimmed = rawLine.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
+                sb.AppendLine();
+                continue;
+            }
+
+            var encoded = WebUtility.HtmlEncode(trimmed);
+            char first = trimmed[0];
+            bool startsWithAscii = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
+
+            if (startsWithAscii)
+            {
+                if (!inQuote) { sb.AppendLine("<blockquote>"); inQuote = true; }
+                var star = stars[(starIdx++ + tick) % stars.Length];
+                sb.AppendLine($"{star} <b>{encoded}</b>");
+            }
+            else
+            {
+                if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
+                sb.AppendLine($"<b>{encoded}</b>");
+            }
         }
-        return "🏦 <b>RUNNING ACCOUNTS &amp; ACTIVE DESKS</b> ✨\n<blockquote>" + string.Join("\n", formatted) + "</blockquote>";
+        if (inQuote) sb.AppendLine("</blockquote>");
+        return sb.ToString().Trim();
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
