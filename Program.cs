@@ -343,7 +343,7 @@ public class AutoPromoService : BackgroundService
     private int _tick = 0;
     public AutoPromoService(DeskStore store) { _store = store; }
 
-    private static string ToStylishBold(string text)
+     private static string ToStylishBold(string text)
     {
         var sb = new StringBuilder(text.Length * 2);
         foreach (char c in text)
@@ -356,13 +356,33 @@ public class AutoPromoService : BackgroundService
         return sb.ToString();
     }
 
+    private static string CleanTrailingEmojis(string line)
+    {
+        int end = line.Length;
+        while (end > 0)
+        {
+            char ch = line[end - 1];
+            if (char.IsLetterOrDigit(ch) || ch == ')' || ch == '+' || ch == ']' || ch == '.') break;
+            end--;
+        }
+        return end > 0 ? line.Substring(0, end).Trim() : line.Trim();
+    }
+
+    private static string LinkifyMentions(string htmlText)
+    {
+        return System.Text.RegularExpressions.Regex.Replace(
+            htmlText,
+            @"@([A-Za-z0-9_]{4,})",
+            m => $"<a href=\"https://t.me{m.Groups.Value}\">@{m.Groups.Value}</a>");
+    }
+
     private static string FormatStarBankList(string rawText, int tick)
     {
-        var stars = new[] { "🌟", "✨", "💎", "⭐" };
+        var iconSets = new[] { "💎", "✨", "⚡", "🌟" };
+        string activeIcon = iconSets[tick % iconSets.Length];
         var lines = rawText.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var sb = new StringBuilder();
         bool inQuote = false;
-        int starIdx = 0;
 
         foreach (var rawLine in lines)
         {
@@ -374,15 +394,23 @@ public class AutoPromoService : BackgroundService
                 continue;
             }
 
-            char first = trimmed[0];
+            if (trimmed.Contains("@"))
+            {
+                if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
+                var safeLine = LinkifyMentions(WebUtility.HtmlEncode(trimmed));
+                sb.AppendLine($"<b>{safeLine}</b>");
+                continue;
+            }
+
+            char first = trimmed;
             bool startsWithAscii = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
 
             if (startsWithAscii)
             {
                 if (!inQuote) { sb.AppendLine("<blockquote>"); inQuote = true; }
-                var star = stars[(starIdx++ + tick) % stars.Length];
-                var stylish = WebUtility.HtmlEncode(ToStylishBold(trimmed));
-                sb.AppendLine($"{star} <b>{stylish}</b>");
+                var cleanBank = CleanTrailingEmojis(trimmed);
+                var stylish = WebUtility.HtmlEncode(ToStylishBold(cleanBank));
+                sb.AppendLine($"{activeIcon} <b>{stylish}</b>");
             }
             else
             {
