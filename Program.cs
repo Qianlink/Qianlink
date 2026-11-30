@@ -176,8 +176,9 @@ public class OrderItem
 public class DeskStore
 {
     public string BotToken => "8966497015:AAH32L6Yy4Gi7Oz6-zPH-IhSgKPuK-mbBdY";
-    public string AdminChatId => "8956956503";
-    public string PromoTarget => "8956956503";
+   public string AdminChatId => "8956956503";
+public string PromoTarget => "@QianLinkpayments";
+
 
     private readonly object _lock = new();
     private string _adminPass = "SAMAR@0219";
