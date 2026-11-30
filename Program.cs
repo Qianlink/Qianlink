@@ -337,7 +337,6 @@ public class DeskStore
         catch { }
     }
 }
-
 public class AutoPromoService : BackgroundService
 {
     private readonly DeskStore _store;
@@ -367,6 +366,18 @@ public class AutoPromoService : BackgroundService
             trimmed = trimmed.Substring(0, trimmed.Length - 1).TrimEnd();
         }
         return trimmed.Length > 0 ? trimmed : line.Trim();
+    }
+
+    private static string StripLeadingBullet(string line)
+    {
+        var t = line.Trim();
+        var bullets = new[] { "🪩", "➡️", "➡", "🔹", "🔸", "▪️", "•", "-", "*" };
+        foreach (var b in bullets)
+        {
+            if (t.StartsWith(b))
+                return t.Substring(b.Length).Trim();
+        }
+        return "";
     }
 
     private static string LinkifyMentions(string htmlText)
@@ -403,13 +414,18 @@ public class AutoPromoService : BackgroundService
                 continue;
             }
 
+            string stripped = StripLeadingBullet(trimmed);
             char first = trimmed.FirstOrDefault();
-            bool startsWithAscii = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
+            bool isBankLine = !string.IsNullOrEmpty(stripped) ||
+                              (first >= 'A' && first <= 'Z') ||
+                              (first >= 'a' && first <= 'z') ||
+                              (first >= '0' && first <= '9');
 
-            if (startsWithAscii)
+            if (isBankLine)
             {
                 if (!inQuote) { sb.AppendLine("<blockquote>"); inQuote = true; }
-                var cleanBank = CleanTrailingEmojis(trimmed);
+                string bankRaw = !string.IsNullOrEmpty(stripped) ? stripped : trimmed;
+                var cleanBank = CleanTrailingEmojis(bankRaw);
                 var stylish = WebUtility.HtmlEncode(ToStylishBold(cleanBank));
                 sb.AppendLine($"{activeIcon} <b>{stylish}</b>");
             }
