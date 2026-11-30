@@ -398,11 +398,11 @@ public class AutoPromoService : BackgroundService
             return $"__USER{protectedMentions.Count - 1}__";
         });
 
-        string result = safeInput;
+        string result = "";
         try
         {
-            string url = "https://" + "://googleapis.com" + Uri.EscapeDataString(safeInput);
-            var jsonStr = await c.GetStringAsync(url);
+            string url1 = "https://" + "://googleapis.com" + Uri.EscapeDataString(safeInput);
+            var jsonStr = await c.GetStringAsync(url1);
             using var doc = JsonDocument.Parse(jsonStr);
             var sb = new StringBuilder();
             var outer = doc.RootElement.EnumerateArray().FirstOrDefault();
@@ -413,14 +413,136 @@ public class AutoPromoService : BackgroundService
                     if (seg.ValueKind == JsonValueKind.Array && seg.GetArrayLength() > 0)
                     {
                         var part = seg.EnumerateArray().FirstOrDefault();
-                        if (part.ValueKind == JsonValueKind.String)
-                            sb.Append(part.GetString());
+                        if (part.ValueKind == JsonValueKind.String) sb.Append(part.GetString());
                     }
                 }
             }
-            if (sb.Length > 0) result = sb.ToString();
+            if (sb.Length > 0 && sb.ToString().Any(ch => ch >= 0x4E00 && ch <= 0x9FFF))
+                result = sb.ToString();
         }
         catch { }
+
+        if (string.IsNullOrEmpty(result))
+        {
+            try
+            {
+                var lines = safeInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+                var outLines = new List<string>();
+                foreach (var line in lines)
+                {
+                    if (string.IsNullOrWhiteSpace(line)) { outLines.Add(""); continue; }
+                    string url2 = "https://" + "api.mymemory.translated.net/get?q=" + Uri.EscapeDataString(line) + "&langpair=en|zh-TW";
+                    var json2 = await c.GetStringAsync(url2);
+                    using var doc2 = JsonDocument.Parse(json2);
+                    string tr = doc2.RootElement.GetProperty("responseData").GetProperty("translatedText").GetString() ?? "";
+                    outLines.Add(!string.IsNullOrWhiteSpace(tr) ? tr : line);
+                }
+                string combined = string.Join("\n", outLines);
+                if (combined.Any(ch => ch >= 0x4E00 && ch <= 0x9FFF))
+                    result = combined;
+            }
+            catch { }
+        }
+
+        if (string.IsNullOrEmpty(result)) result = safeInput;
+        var dict = new (string En, string Zh)[]
+        {
+            ("QIANLINK GLOBAL", "錢鏈國際集團"),
+            ("Pay-In Accounts", "代收帳戶"),
+            ("Pay-Out Accounts", "代付帳戶"),
+            ("Stock + Mixed Fund Account", "股票 + 混合資金帳戶"),
+            ("Indian Accounts Needed", "急需印度銀行帳戶"),
+            ("Pure Gaming Fund", "純遊戲資金"),
+            ("Stock + Mixed Fund", "股票 + 混合資金"),
+            ("Low minimum deposit required", "最低保證金門檻低"),
+            ("F2F Work Available", "支持面對面現場作業"),
+            ("Commission Available in both INR/USDT", "佣金支持盧比或泰達幣雙幣種結算"),
+            ("Direct Company from China - Video Call Work Verification Available", "中國直營公司 — 支持視頻通話驗資作業"),
+            ("PAYOUT - Limit 1Cr+", "代付額度 — 單日限額 1千萬盧比以上"),
+            ("Deposit work only", "僅限保證金模式作業"),
+            ("Deposit Only", "僅限保證金模式"),
+            ("Deposit", "保證金"),
+            ("Account Manager", "客戶經理"),
+            ("Owner", "負責人"),
+            ("Bank of India Omni Neo Retail / Biz Corporate", "印度銀行 Omni Neo 個人零售 / 企業對公戶"),
+            ("Bank of India Biz", "印度銀行企業版"),
+            ("Omni Neo Biz", "Omni Neo 企業版"),
+            ("Indian Overseas Bank", "印度海外銀行"),
+            ("Bank of Maharashtra", "馬哈拉施特拉銀行"),
+            ("West Bengal Gramin Bank", "西孟加拉農村銀行"),
+            ("Assam Gramin Bank", "阿薩姆農村銀行"),
+            ("Andhra Pradesh Grameena Bank", "安得拉邦農村銀行"),
+            ("Uttar Pradesh Gramin Bank", "北方邦農村銀行"),
+            ("Kerala Grameena Bank", "喀拉拉邦農村銀行"),
+            ("Gujarat Gramin Bank", "古吉拉特邦農村銀行"),
+            ("Au Small Finance Bank", "AU 小型金融銀行"),
+            ("Small Finance Bank", "小型金融銀行"),
+            ("Small Finance", "小型金融"),
+            ("Gramin Bank", "農村銀行"),
+            ("Grameena Bank", "農村銀行"),
+            ("Karnataka Bank", "卡納塔克邦銀行"),
+            ("Karnataka", "卡納塔克邦銀行"),
+            ("Nainital Bank", "奈尼塔爾銀行"),
+            ("IndusInd Bank", "印度工業信貸銀行"),
+            ("Bandhan Bank", "班丹銀行"),
+            ("ICICI Bank", "印度工業投資銀行"),
+            ("Kotak Bank", "科塔克銀行"),
+            ("Yes Business", "YES 銀行企業版"),
+            ("JK Bank", "查謨克什米爾銀行"),
+            ("Paytm Business", "Paytm 商業版"),
+            ("EazyPay QR", "EazyPay 商家二維碼"),
+            ("Maker + Checker ID", "製單員 + 審核員雙權限帳號"),
+            ("Domain ID", "域名主帳號"),
+            ("New Version", "最新版本"),
+            ("with Bulk", "帶批量代付"),
+            ("with CMP", "帶 CMP 企業網銀"),
+            ("with CMS", "帶 CMS 現金管理系統"),
+            ("Bulk mode", "批量模式"),
+            ("Corporate", "企業對公戶"),
+            ("Retail", "個人零售戶"),
+            ("Bulk", "批量代付"),
+            ("above", "以上"),
+            ("Lakhs", "萬盧比"),
+            ("Lakh", "萬盧比"),
+            ("USDT", "泰達幣"),
+            ("INR", "印度盧比"),
+            ("IDBI", "印度工業發展銀行"),
+            ("CUB", "城市聯合銀行"),
+            ("SBM", "毛里求斯國家銀行"),
+            ("BOI", "印度銀行"),
+            ("PSB", "旁遮普與信德銀行"),
+            ("IOB", "印度海外銀行"),
+            ("TJSB", "TJSB 合作銀行"),
+            ("RBL", "RBL 銀行"),
+            ("SIB", "南印度銀行"),
+            ("INDUS", "印度工業信貸銀行"),
+            ("ICICI", "ICICI 銀行"),
+            ("BOM", "馬哈拉施特拉銀行"),
+            ("Canara", "卡納拉銀行"),
+            ("WBGB", "西孟加拉農村銀行"),
+            ("AGB", "阿薩姆農村銀行"),
+            ("APGB", "安得拉邦農村銀行"),
+            ("UPGB", "北方邦農村銀行"),
+            ("KGB", "喀拉拉邦農村銀行"),
+            ("GGB", "古吉拉特邦農村銀行"),
+            ("KVB", "卡魯爾維西亞銀行"),
+            ("UNITY", "團結銀行"),
+            ("SHIVALIK", "什瓦利克銀行"),
+            ("Bandhan", "班丹銀行"),
+            ("SBI", "印度國家銀行"),
+            ("Kotak", "科塔克銀行"),
+            ("DBS", "星展銀行"),
+            ("IDFC", "IDFC 銀行"),
+            ("Axis NEO", "Axis NEO 銀行"),
+            ("Federal", "聯邦銀行"),
+            ("HDFC", "HDFC 銀行"),
+            ("AU", "AU 銀行"),
+            ("Bank", "銀行"),
+            ("min", "最低"),
+            ("Acc", "帳戶")
+        };
+        foreach (var (en, zh) in dict)
+            result = Regex.Replace(result, $@"\b{Regex.Escape(en)}\b", zh, RegexOptions.IgnoreCase);
 
         for (int i = 0; i < protectedMentions.Count; i++)
             result = Regex.Replace(result, $@"__\s*USER\s*{i}\s*__", protectedMentions.ElementAt(i), RegexOptions.IgnoreCase);
