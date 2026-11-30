@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<DeskStore>();
@@ -343,7 +344,7 @@ public class AutoPromoService : BackgroundService
     private int _tick = 0;
     public AutoPromoService(DeskStore store) { _store = store; }
 
-     private static string ToStylishBold(string text)
+    private static string ToStylishBold(string text)
     {
         var sb = new StringBuilder(text.Length * 2);
         foreach (char c in text)
@@ -358,28 +359,28 @@ public class AutoPromoService : BackgroundService
 
     private static string CleanTrailingEmojis(string line)
     {
-        int end = line.Length;
-        while (end > 0)
+        var trimmed = line.Trim();
+        while (trimmed.Length > 0)
         {
-            char ch = line[end - 1];
-            if (char.IsLetterOrDigit(ch) || ch == ')' || ch == '+' || ch == ']' || ch == '.') break;
-            end--;
+            char last = trimmed.Last();
+            if (char.IsLetterOrDigit(last) || last == ')' || last == '+' || last == ']' || last == '.') break;
+            trimmed = trimmed.Substring(0, trimmed.Length - 1).TrimEnd();
         }
-        return end > 0 ? line.Substring(0, end).Trim() : line.Trim();
+        return trimmed.Length > 0 ? trimmed : line.Trim();
     }
 
     private static string LinkifyMentions(string htmlText)
     {
-        return System.Text.RegularExpressions.Regex.Replace(
+        return Regex.Replace(
             htmlText,
-            @"@([A-Za-z0-9_]{4,})",
-            m => $"<a href=\"https://t.me{m.Groups.Value}\">@{m.Groups.Value}</a>");
+            @"@[A-Za-z0-9_]{4,}",
+            m => $"<a href=\"https://t.me{m.Value.Substring(1)}\">{m.Value}</a>");
     }
 
     private static string FormatStarBankList(string rawText, int tick)
     {
-        var iconSets = new[] { "💎", "✨", "⚡", "🌟" };
-        string activeIcon = iconSets[tick % iconSets.Length];
+        var iconSets = new List<string> { "💎", "✨", "⚡", "🌟" };
+        string activeIcon = iconSets.ElementAt(tick % iconSets.Count);
         var lines = rawText.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
         var sb = new StringBuilder();
         bool inQuote = false;
@@ -402,7 +403,7 @@ public class AutoPromoService : BackgroundService
                 continue;
             }
 
-            char first = trimmed;
+            char first = trimmed.FirstOrDefault();
             bool startsWithAscii = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
 
             if (startsWithAscii)
