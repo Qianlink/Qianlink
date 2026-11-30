@@ -389,37 +389,78 @@ public class AutoPromoService : BackgroundService
             @"@[A-Za-z0-9_]{4,}",
             m => $"<a href=\"https://t.me{m.Value.Substring(1)}\">{m.Value}</a>");
     }
-
     private static async Task<string> TranslateFullTextToChineseAsync(HttpClient c, string text)
     {
+        var protectedMentions = new List<string>();
+        string safeInput = Regex.Replace(text, @"@[A-Za-z0-9_]{4,}", m =>
+        {
+            protectedMentions.Add(m.Value);
+            return $"__USER{protectedMentions.Count - 1}__";
+        });
+
+        string result = safeInput;
         try
         {
-            var protectedMentions = new List<string>();
-            string safeInput = Regex.Replace(text, @"@[A-Za-z0-9_]{4,}", m =>
+            var lines = safeInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
+            var outLines = new List<string>();
+            foreach (var line in lines)
             {
-                protectedMentions.Add(m.Value);
-                return $"__USER{protectedMentions.Count - 1}__";
-            });
-
-            string url = "https://" + "://googleapis.com" + Uri.EscapeDataString(safeInput);
-            var jsonStr = await c.GetStringAsync(url);
-            using var doc = JsonDocument.Parse(jsonStr);
-            var sb = new StringBuilder();
-            foreach (var seg in doc.RootElement.EnumerateArray())
-            {
-                if (seg.GetArrayLength() > 0 && seg.ValueKind == JsonValueKind.String)
-                    sb.Append(seg.GetString());
+                if (string.IsNullOrWhiteSpace(line)) { outLines.Add(""); continue; }
+                string url = "https://" + "://googleapis.com" + Uri.EscapeDataString(line);
+                var jsonStr = await c.GetStringAsync(url);
+                using var doc = JsonDocument.Parse(jsonStr);
+                var lineSb = new StringBuilder();
+                foreach (var seg in doc.RootElement.EnumerateArray())
+                {
+                    if (seg.ValueKind == JsonValueKind.Array && seg.GetArrayLength() > 0 && seg.ValueKind == JsonValueKind.String)
+                        lineSb.Append(seg.GetString());
+                }
+                string tr = lineSb.ToString();
+                outLines.Add(string.IsNullOrWhiteSpace(tr) ? line : tr);
             }
-            string translated = sb.ToString();
-            for (int i = 0; i < protectedMentions.Count; i++)
-                translated = Regex.Replace(translated, $@"__\s*USER\s*{i}\s*__", protectedMentions[i], RegexOptions.IgnoreCase);
+            result = string.Join("\n", outLines);
+        }
+        catch { }
 
-            return string.IsNullOrWhiteSpace(translated) ? text : translated;
-        }
-        catch
+        var dict = new (string En, string Zh)[]
         {
-            return text;
-        }
+            ("QIANLINK GLOBAL", "錢鏈國際集團"),
+            ("Pay-In Accounts", "代收帳戶"),
+            ("Pay-Out Accounts", "代付帳戶"),
+            ("Stock + Mixed Fund Account", "股票 + 混合資金帳戶"),
+            ("Indian Accounts Needed", "急需印度銀行帳戶"),
+            ("Pure Gaming Fund", "純遊戲資金"),
+            ("Low minimum deposit required", "最低保證金門檻低"),
+            ("F2F Work Available", "支持面對面現場作業"),
+            ("Commission Available in both INR/USDT", "佣金支持盧比或泰達幣結算"),
+            ("Direct Company from China - Video Call Work Verification Available", "中國直營公司 — 支持視頻通話驗資作業"),
+            ("Deposit work only", "僅限保證金模式作業"),
+            ("Deposit Only", "僅限保證金模式"),
+            ("Deposit", "保證金"),
+            ("Account Manager", "客戶經理"),
+            ("Owner", "負責人"),
+            ("Small Finance Bank", "小型金融銀行"),
+            ("Small Finance", "小型金融"),
+            ("Gramin Bank", "農村銀行"),
+            ("Grameena Bank", "農村銀行"),
+            ("Corporate", "企業對公戶"),
+            ("Retail", "個人零售戶"),
+            ("with Bulk", "帶批量代付"),
+            ("Bulk mode", "批量模式"),
+            ("Bulk", "批量"),
+            ("above", "以上"),
+            ("Lakhs", "萬盧比"),
+            ("Lakh", "萬盧比"),
+            ("USDT", "泰達幣"),
+            ("INR", "印度盧比")
+        };
+        foreach (var (en, zh) in dict)
+            result = Regex.Replace(result, Regex.Escape(en), zh, RegexOptions.IgnoreCase);
+
+        for (int i = 0; i < protectedMentions.Count; i++)
+            result = Regex.Replace(result, $@"__\s*USER\s*{i}\s*__", protectedMentions.ElementAt(i), RegexOptions.IgnoreCase);
+
+        return result;
     }
 
     private static string FormatStarBankList(string rawText, int tick, bool isChinese)
@@ -476,6 +517,7 @@ public class AutoPromoService : BackgroundService
     public async Task SendPromoOnceAsync(CancellationToken ct = default)
     {
         using var c = new HttpClient();
+        c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
         string apiBase = "https://" + "api.telegram.org" + "/bot" + _store.BotToken;
         _store.CleanupOldRecords();
         dynamic st = _store.GetPublicState();
@@ -520,18 +562,18 @@ public class AutoPromoService : BackgroundService
 
         await Task.Delay(1200, ct);
 
-        string msgZh = $"🔥 <b>QIANLINK 實時 USDT ⇄ INR 結算中心</b>\n\n" +
-                       $"🚀 <b>全網最優 USDT ⇄ 印度盧比實時匯率！極速 INR 下發 &amp; 24/7 全天候在線客服支持。</b>\n\n" +
-                       $"🎮 遊戲資金 (Gaming): <b>₹{r["gaming"]}</b> (最低 {m["gaming"]} USDT)\n" +
-                       $"📈 股票資金 (Stock): <b>₹{r["stock"]}</b> (最低 {m["stock"]} USDT)\n" +
-                       $"🔄 混合資金 (Mix): <b>₹{r["mix"]}</b> (最低 {m["mix"]} USDT)\n" +
-                       $"🔴 純紅資金 (Red): <b>₹{r["pure"]}</b> (最低 {m["pure"]} USDT)\n\n" +
-                       $"⚡ <b>極速 INR 結算 | 100% 安全可靠通道</b>";
+        string msgZh = $"🔥 <b>錢鏈國際 實時泰達幣 ⇄ 印度盧比結算中心</b>\n\n" +
+                       $"🚀 <b>全網最優實時匯率！極速盧比下發 &amp; 全天候在線客服支持。</b>\n\n" +
+                       $"🎮 遊戲資金：<b>₹{r["gaming"]}</b>（最低 {m["gaming"]} 泰達幣）\n" +
+                       $"📈 股票資金：<b>₹{r["stock"]}</b>（最低 {m["stock"]} 泰達幣）\n" +
+                       $"🔄 混合資金：<b>₹{r["mix"]}</b>（最低 {m["mix"]} 泰達幣）\n" +
+                       $"🔴 純紅資金：<b>₹{r["pure"]}</b>（最低 {m["pure"]} 泰達幣）\n\n" +
+                       $"⚡ <b>極速盧比結算 ｜ 100% 安全可靠通道</b>";
         var kbZh = new
         {
             inline_keyboard = new[]
             {
-                new[] { new { text = "💱 立即開始 USDT 業務 / 兌換", url = cfg.ExchangeLink } },
+                new[] { new { text = "💱 立即開始業務 / 實時兌換", url = cfg.ExchangeLink } },
                 new[] { new { text = "💬 業務諮詢 / 24小時在線客服", url = cfg.EnquiryLink } }
             }
         };
