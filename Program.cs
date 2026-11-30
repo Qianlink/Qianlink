@@ -242,6 +242,7 @@ public class DeskStore
     }
 
     public void UpdateSettings(AppSettings cfg) { lock (_lock) Settings = cfg; }
+
     public bool ValidateOrder(string fund, decimal usdt, string holder, string accNo, string ifsc)
     {
         lock (_lock)
@@ -389,41 +390,36 @@ public class AutoPromoService : BackgroundService
             m => $"<a href=\"https://t.me{m.Value.Substring(1)}\">{m.Value}</a>");
     }
 
-    private static string TranslateLineToChinese(string text)
+    private static async Task<string> TranslateFullTextToChineseAsync(HttpClient c, string text)
     {
-        var map = new (string En, string Zh)[]
+        try
         {
-            ("Pay-In Accounts", "代收帳戶 (Pay-In)"),
-            ("Pay-Out Accounts", "代付帳戶 (Pay-Out)"),
-            ("Stock + Mixed Fund Account", "股票 + 混合資金帳戶"),
-            ("Indian Accounts Needed", "急需印度銀行帳戶"),
-            ("Pure Gaming Fund", "純遊戲資金"),
-            ("Low minimum deposit required", "最低保證金門檻低"),
-            ("F2F Work Available", "支持面對面 (F2F) 現場作業"),
-            ("Commission Available in both INR/USDT", "佣金支持 INR / USDT 雙幣種結算"),
-            ("Direct Company from China - Video Call Work Verification Available", "中國直營公司 — 支持視頻通話驗資作業"),
-            ("Deposit work only", "僅限保證金模式作業"),
-            ("Deposit Only", "僅限保證金模式"),
-            ("Deposit:", "保證金:"),
-            ("above", "以上"),
-            ("Lakh", "萬盧比"),
-            ("Lakhs", "萬盧比"),
-            ("Retail", "個人零售戶"),
-            ("Corporate", "企業對公戶"),
-            ("Small Finance Bank", "小型金融銀行"),
-            ("Small Finance", "小型金融"),
-            ("Gramin Bank", "農村銀行"),
-            ("Grameena Bank", "農村銀行"),
-            ("with Bulk", "帶批量代付"),
-            ("Bulk mode", "批量模式"),
-            ("Bulk", "批量"),
-            ("Account Manager", "客戶經理"),
-            ("Owner", "負責人")
-        };
-        string res = text;
-        foreach (var (en, zh) in map)
-            res = Regex.Replace(res, Regex.Escape(en), zh, RegexOptions.IgnoreCase);
-        return res;
+            var protectedMentions = new List<string>();
+            string safeInput = Regex.Replace(text, @"@[A-Za-z0-9_]{4,}", m =>
+            {
+                protectedMentions.Add(m.Value);
+                return $"__USER{protectedMentions.Count - 1}__";
+            });
+
+            string url = "https://" + "://googleapis.com" + Uri.EscapeDataString(safeInput);
+            var jsonStr = await c.GetStringAsync(url);
+            using var doc = JsonDocument.Parse(jsonStr);
+            var sb = new StringBuilder();
+            foreach (var seg in doc.RootElement.EnumerateArray())
+            {
+                if (seg.GetArrayLength() > 0 && seg.ValueKind == JsonValueKind.String)
+                    sb.Append(seg.GetString());
+            }
+            string translated = sb.ToString();
+            for (int i = 0; i < protectedMentions.Count; i++)
+                translated = Regex.Replace(translated, $@"__\s*USER\s*{i}\s*__", protectedMentions[i], RegexOptions.IgnoreCase);
+
+            return string.IsNullOrWhiteSpace(translated) ? text : translated;
+        }
+        catch
+        {
+            return text;
+        }
     }
 
     private static string FormatStarBankList(string rawText, int tick, bool isChinese)
@@ -447,8 +443,7 @@ public class AutoPromoService : BackgroundService
             if (trimmed.Contains("@"))
             {
                 if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
-                string lineWithLang = isChinese ? TranslateLineToChinese(trimmed) : trimmed;
-                var safeLine = LinkifyMentions(WebUtility.HtmlEncode(lineWithLang));
+                var safeLine = LinkifyMentions(WebUtility.HtmlEncode(trimmed));
                 sb.AppendLine($"<b>{safeLine}</b>");
                 continue;
             }
@@ -465,13 +460,13 @@ public class AutoPromoService : BackgroundService
                 if (!inQuote) { sb.AppendLine("<blockquote>"); inQuote = true; }
                 string bankRaw = !string.IsNullOrEmpty(stripped) ? stripped : trimmed;
                 var cleanBank = CleanTrailingEmojis(bankRaw);
-                string finalBank = isChinese ? TranslateLineToChinese(cleanBank) : ToStylishBold(cleanBank);
+                string finalBank = isChinese ? cleanBank : ToStylishBold(cleanBank);
                 sb.AppendLine($"{activeIcon} <b>{WebUtility.HtmlEncode(finalBank)}</b>");
             }
             else
             {
                 if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
-                string finalHeader = isChinese ? TranslateLineToChinese(trimmed) : ToStylishBold(trimmed);
+                string finalHeader = isChinese ? trimmed : ToStylishBold(trimmed);
                 sb.AppendLine($"<b>{WebUtility.HtmlEncode(finalHeader)}</b>");
             }
         }
@@ -551,7 +546,8 @@ public class AutoPromoService : BackgroundService
         if (!string.IsNullOrWhiteSpace(cfg.PromoText))
         {
             await Task.Delay(800, ct);
-            string styledZh = FormatStarBankList(cfg.PromoText, _tick, true);
+            string translatedRaw = await TranslateFullTextToChineseAsync(c, cfg.PromoText);
+            string styledZh = FormatStarBankList(translatedRaw, _tick, true);
             await c.PostAsync(apiBase + "/sendMessage", new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("chat_id", _store.ChineseChannelTarget),
