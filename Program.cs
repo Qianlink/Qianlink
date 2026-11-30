@@ -189,6 +189,7 @@ public class DeskStore
     public string BotToken => "8966497015:AAH32L6Yy4Gi7Oz6-zPH-IhSgKPuK-mbBdY";
     public string AdminChatId => "8956956503";
     public string PromoTarget => "@QianLinkpayments";
+    public string ChineseChannelTarget => "@QiaanLink";
 
     private readonly object _lock = new();
     private string _adminPass = "SAMAR@0219";
@@ -388,7 +389,44 @@ public class AutoPromoService : BackgroundService
             m => $"<a href=\"https://t.me{m.Value.Substring(1)}\">{m.Value}</a>");
     }
 
-    private static string FormatStarBankList(string rawText, int tick)
+    private static string TranslateLineToChinese(string text)
+    {
+        var map = new (string En, string Zh)[]
+        {
+            ("Pay-In Accounts", "代收帳戶 (Pay-In)"),
+            ("Pay-Out Accounts", "代付帳戶 (Pay-Out)"),
+            ("Stock + Mixed Fund Account", "股票 + 混合資金帳戶"),
+            ("Indian Accounts Needed", "急需印度銀行帳戶"),
+            ("Pure Gaming Fund", "純遊戲資金"),
+            ("Low minimum deposit required", "最低保證金門檻低"),
+            ("F2F Work Available", "支持面對面 (F2F) 現場作業"),
+            ("Commission Available in both INR/USDT", "佣金支持 INR / USDT 雙幣種結算"),
+            ("Direct Company from China - Video Call Work Verification Available", "中國直營公司 — 支持視頻通話驗資作業"),
+            ("Deposit work only", "僅限保證金模式作業"),
+            ("Deposit Only", "僅限保證金模式"),
+            ("Deposit:", "保證金:"),
+            ("above", "以上"),
+            ("Lakh", "萬盧比"),
+            ("Lakhs", "萬盧比"),
+            ("Retail", "個人零售戶"),
+            ("Corporate", "企業對公戶"),
+            ("Small Finance Bank", "小型金融銀行"),
+            ("Small Finance", "小型金融"),
+            ("Gramin Bank", "農村銀行"),
+            ("Grameena Bank", "農村銀行"),
+            ("with Bulk", "帶批量代付"),
+            ("Bulk mode", "批量模式"),
+            ("Bulk", "批量"),
+            ("Account Manager", "客戶經理"),
+            ("Owner", "負責人")
+        };
+        string res = text;
+        foreach (var (en, zh) in map)
+            res = Regex.Replace(res, Regex.Escape(en), zh, RegexOptions.IgnoreCase);
+        return res;
+    }
+
+    private static string FormatStarBankList(string rawText, int tick, bool isChinese)
     {
         var iconSets = new List<string> { "💎", "✨", "⚡", "🌟" };
         string activeIcon = iconSets.ElementAt(tick % iconSets.Count);
@@ -409,7 +447,8 @@ public class AutoPromoService : BackgroundService
             if (trimmed.Contains("@"))
             {
                 if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
-                var safeLine = LinkifyMentions(WebUtility.HtmlEncode(trimmed));
+                string lineWithLang = isChinese ? TranslateLineToChinese(trimmed) : trimmed;
+                var safeLine = LinkifyMentions(WebUtility.HtmlEncode(lineWithLang));
                 sb.AppendLine($"<b>{safeLine}</b>");
                 continue;
             }
@@ -426,20 +465,19 @@ public class AutoPromoService : BackgroundService
                 if (!inQuote) { sb.AppendLine("<blockquote>"); inQuote = true; }
                 string bankRaw = !string.IsNullOrEmpty(stripped) ? stripped : trimmed;
                 var cleanBank = CleanTrailingEmojis(bankRaw);
-                var stylish = WebUtility.HtmlEncode(ToStylishBold(cleanBank));
-                sb.AppendLine($"{activeIcon} <b>{stylish}</b>");
+                string finalBank = isChinese ? TranslateLineToChinese(cleanBank) : ToStylishBold(cleanBank);
+                sb.AppendLine($"{activeIcon} <b>{WebUtility.HtmlEncode(finalBank)}</b>");
             }
             else
             {
                 if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
-                var stylishHeader = WebUtility.HtmlEncode(ToStylishBold(trimmed));
-                sb.AppendLine($"<b>{stylishHeader}</b>");
+                string finalHeader = isChinese ? TranslateLineToChinese(trimmed) : ToStylishBold(trimmed);
+                sb.AppendLine($"<b>{WebUtility.HtmlEncode(finalHeader)}</b>");
             }
         }
         if (inQuote) sb.AppendLine("</blockquote>");
         return sb.ToString().Trim();
     }
-
     public async Task SendPromoOnceAsync(CancellationToken ct = default)
     {
         using var c = new HttpClient();
@@ -450,14 +488,14 @@ public class AutoPromoService : BackgroundService
         Dictionary<string, decimal> m = st.minLimits;
         AppSettings cfg = st.settings;
 
-        string msg = $"🔥 <b>QIANLINK LIVE USDT ⇄ INR DESK</b>\n\n" +
-                     $"🚀 <b>Best Live USDT ⇄ INR Exchange Rates! Instant INR Payout &amp; 24/7 Desk Support.</b>\n\n" +
-                     $"🎮 Gaming Fund: <b>₹{r["gaming"]}</b> (Min {m["gaming"]} USDT)\n" +
-                     $"📈 Stock Fund: <b>₹{r["stock"]}</b> (Min {m["stock"]} USDT)\n" +
-                     $"🔄 Mix Fund: <b>₹{r["mix"]}</b> (Min {m["mix"]} USDT)\n" +
-                     $"🔴 Red Fund: <b>₹{r["pure"]}</b> (Min {m["pure"]} USDT)\n\n" +
-                     $"⚡ <b>Instant INR Settlement | 100% Safe Desk</b>";
-        var kb = new
+        string msgEn = $"🔥 <b>QIANLINK LIVE USDT ⇄ INR DESK</b>\n\n" +
+                       $"🚀 <b>Best Live USDT ⇄ INR Exchange Rates! Instant INR Payout &amp; 24/7 Desk Support.</b>\n\n" +
+                       $"🎮 Gaming Fund: <b>₹{r["gaming"]}</b> (Min {m["gaming"]} USDT)\n" +
+                       $"📈 Stock Fund: <b>₹{r["stock"]}</b> (Min {m["stock"]} USDT)\n" +
+                       $"🔄 Mix Fund: <b>₹{r["mix"]}</b> (Min {m["mix"]} USDT)\n" +
+                       $"🔴 Red Fund: <b>₹{r["pure"]}</b> (Min {m["pure"]} USDT)\n\n" +
+                       $"⚡ <b>Instant INR Settlement | 100% Safe Desk</b>";
+        var kbEn = new
         {
             inline_keyboard = new[]
             {
@@ -465,27 +503,64 @@ public class AutoPromoService : BackgroundService
                 new[] { new { text = "💬 Any Enquiry / Live Support", url = cfg.EnquiryLink } }
             }
         };
-        var form = new FormUrlEncodedContent(new[]
+        await c.PostAsync(apiBase + "/sendMessage", new FormUrlEncodedContent(new[]
         {
             new KeyValuePair<string, string>("chat_id", _store.PromoTarget),
-            new KeyValuePair<string, string>("text", msg),
+            new KeyValuePair<string, string>("text", msgEn),
             new KeyValuePair<string, string>("parse_mode", "HTML"),
-            new KeyValuePair<string, string>("reply_markup", JsonSerializer.Serialize(kb))
-        });
-        await c.PostAsync(apiBase + "/sendMessage", form, ct);
+            new KeyValuePair<string, string>("reply_markup", JsonSerializer.Serialize(kbEn))
+        }), ct);
 
         if (!string.IsNullOrWhiteSpace(cfg.PromoText))
         {
-            await Task.Delay(1000, ct);
-            string styledBanks = FormatStarBankList(cfg.PromoText, _tick++);
-            var form2 = new FormUrlEncodedContent(new[]
+            await Task.Delay(800, ct);
+            string styledEn = FormatStarBankList(cfg.PromoText, _tick, false);
+            await c.PostAsync(apiBase + "/sendMessage", new FormUrlEncodedContent(new[]
             {
                 new KeyValuePair<string, string>("chat_id", _store.PromoTarget),
-                new KeyValuePair<string, string>("text", styledBanks),
+                new KeyValuePair<string, string>("text", styledEn),
                 new KeyValuePair<string, string>("parse_mode", "HTML")
-            });
-            await c.PostAsync(apiBase + "/sendMessage", form2, ct);
+            }), ct);
         }
+
+        await Task.Delay(1200, ct);
+
+        string msgZh = $"🔥 <b>QIANLINK 實時 USDT ⇄ INR 結算中心</b>\n\n" +
+                       $"🚀 <b>全網最優 USDT ⇄ 印度盧比實時匯率！極速 INR 下發 &amp; 24/7 全天候在線客服支持。</b>\n\n" +
+                       $"🎮 遊戲資金 (Gaming): <b>₹{r["gaming"]}</b> (最低 {m["gaming"]} USDT)\n" +
+                       $"📈 股票資金 (Stock): <b>₹{r["stock"]}</b> (最低 {m["stock"]} USDT)\n" +
+                       $"🔄 混合資金 (Mix): <b>₹{r["mix"]}</b> (最低 {m["mix"]} USDT)\n" +
+                       $"🔴 純紅資金 (Red): <b>₹{r["pure"]}</b> (最低 {m["pure"]} USDT)\n\n" +
+                       $"⚡ <b>極速 INR 結算 | 100% 安全可靠通道</b>";
+        var kbZh = new
+        {
+            inline_keyboard = new[]
+            {
+                new[] { new { text = "💱 立即開始 USDT 業務 / 兌換", url = cfg.ExchangeLink } },
+                new[] { new { text = "💬 業務諮詢 / 24小時在線客服", url = cfg.EnquiryLink } }
+            }
+        };
+        await c.PostAsync(apiBase + "/sendMessage", new FormUrlEncodedContent(new[]
+        {
+            new KeyValuePair<string, string>("chat_id", _store.ChineseChannelTarget),
+            new KeyValuePair<string, string>("text", msgZh),
+            new KeyValuePair<string, string>("parse_mode", "HTML"),
+            new KeyValuePair<string, string>("reply_markup", JsonSerializer.Serialize(kbZh))
+        }), ct);
+
+        if (!string.IsNullOrWhiteSpace(cfg.PromoText))
+        {
+            await Task.Delay(800, ct);
+            string styledZh = FormatStarBankList(cfg.PromoText, _tick, true);
+            await c.PostAsync(apiBase + "/sendMessage", new FormUrlEncodedContent(new[]
+            {
+                new KeyValuePair<string, string>("chat_id", _store.ChineseChannelTarget),
+                new KeyValuePair<string, string>("text", styledZh),
+                new KeyValuePair<string, string>("parse_mode", "HTML")
+            }), ct);
+        }
+
+        _tick++;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
