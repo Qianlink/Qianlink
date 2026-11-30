@@ -149,7 +149,30 @@ public record SettingsUpdateReq(string Password, AppSettings Settings);
 public class AppSettings
 {
     public string Wallet { get; set; } = "TBMdnk1sTcAxSjb9b129cvkRs6eb9TQzgt";
-    public string PromoText { get; set; } = "🚀 Best Live USDT ⇄ INR Exchange Rates! Instant INR Payout & 24/7 Desk Support.";
+    public string PromoText { get; set; } =
+        "🏦 <b>ALL RUNNING CORPORATE & RETAIL ACCOUNTS:</b>\n" +
+        "<blockquote>" +
+        "💎 <b>Karnataka Bank</b> ✨\n" +
+        "👑 <b>BOI Omni Neo Retail / Biz Corporate</b> ✨\n" +
+        "💠 <b>PSB Corporate</b> ✨\n" +
+        "⚡ <b>IOB Corporate (New Version)</b> — <i>20 Lakhs+ (Deposit Only)</i>\n" +
+        "🔷 <b>TJSB Corporate</b>\n" +
+        "📲 <b>Paytm Business</b> — <i>Min 10 MID + Corporate Acc</i>\n" +
+        "💳 <b>RBL Corporate</b>\n" +
+        "🏦 <b>JK Bank</b> — <i>(Deposit Work Only)</i>\n" +
+        "🔹 <b>SIB 2ID Corporate</b>\n" +
+        "💫 <b>INDUS + IM MQR</b>\n" +
+        "🏔️ <b>Nainital Bank</b>\n" +
+        "⚡ <b>ICICI Corporate + EazyPay QR</b> — <i>(Deposit Only)</i>\n" +
+        "🔶 <b>BOM Bank of Maharashtra Retail</b>\n" +
+        "💠 <b>Canara Corporate</b> — <i>(Deposit Work Only)</i>\n" +
+        "🌟 <b>WBGB West Bengal Gramin Bank</b> ✨\n" +
+        "🌟 <b>AGB Assam Gramin Bank</b> ✨\n" +
+        "🔹 <b>APGB Andhra Pradesh Grameena Bank</b>\n" +
+        "🔹 <b>UPGB Uttar Pradesh Gramin Bank</b>\n" +
+        "🔹 <b>KGB Kerala Grameena Bank</b>\n" +
+        "🔹 <b>GGB Gujarat Gramin Bank</b>" +
+        "</blockquote>";
     public string ExchangeLink { get; set; } = "https://t.me";
     public string EnquiryLink { get; set; } = "https://t.me";
 }
@@ -176,9 +199,8 @@ public class OrderItem
 public class DeskStore
 {
     public string BotToken => "8966497015:AAH32L6Yy4Gi7Oz6-zPH-IhSgKPuK-mbBdY";
-   public string AdminChatId => "8956956503";
-public string PromoTarget => "@QianLinkpayments";
-
+    public string AdminChatId => "8956956503";
+    public string PromoTarget => "@QianLinkpayments";
 
     private readonly object _lock = new();
     private string _adminPass = "SAMAR@0219";
@@ -349,12 +371,13 @@ public class AutoPromoService : BackgroundService
                     Dictionary<string, decimal> r = st.rates;
                     Dictionary<string, decimal> m = st.minLimits;
                     AppSettings cfg = st.settings;
-                    string msg = $"🔥 <b>QIANLINK LIVE USDT ⇄ INR DESK</b>\n\n{cfg.PromoText}\n\n" +
+                    string msg = $"🔥 <b>QIANLINK LIVE USDT ⇄ INR DESK</b>\n\n" +
                                  $"🎮 Gaming Fund: <b>₹{r["gaming"]}</b> (Min {m["gaming"]} USDT)\n" +
                                  $"📈 Stock Fund: <b>₹{r["stock"]}</b> (Min {m["stock"]} USDT)\n" +
                                  $"🔄 Mix Fund: <b>₹{r["mix"]}</b> (Min {m["mix"]} USDT)\n" +
                                  $"🔴 Red Fund: <b>₹{r["pure"]}</b> (Min {m["pure"]} USDT)\n\n" +
-                                 $"⚡ Instant INR Settlement | 100% Safe Desk";
+                                 $"{cfg.PromoText}\n\n" +
+                                 $"⚡ <b>Instant INR Settlement | 100% Safe Desk</b>";
                     var kb = new
                     {
                         inline_keyboard = new[]
