@@ -401,61 +401,26 @@ public class AutoPromoService : BackgroundService
         string result = safeInput;
         try
         {
-            var lines = safeInput.Split(new[] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
-            var outLines = new List<string>();
-            foreach (var line in lines)
+            string url = "https://" + "://googleapis.com" + Uri.EscapeDataString(safeInput);
+            var jsonStr = await c.GetStringAsync(url);
+            using var doc = JsonDocument.Parse(jsonStr);
+            var sb = new StringBuilder();
+            var outer = doc.RootElement.EnumerateArray().FirstOrDefault();
+            if (outer.ValueKind == JsonValueKind.Array)
             {
-                if (string.IsNullOrWhiteSpace(line)) { outLines.Add(""); continue; }
-                string url = "https://" + "://googleapis.com" + Uri.EscapeDataString(line);
-                var jsonStr = await c.GetStringAsync(url);
-                using var doc = JsonDocument.Parse(jsonStr);
-                var lineSb = new StringBuilder();
-                foreach (var seg in doc.RootElement.EnumerateArray())
+                foreach (var seg in outer.EnumerateArray())
                 {
-                    if (seg.ValueKind == JsonValueKind.Array && seg.GetArrayLength() > 0 && seg.ValueKind == JsonValueKind.String)
-                        lineSb.Append(seg.GetString());
+                    if (seg.ValueKind == JsonValueKind.Array && seg.GetArrayLength() > 0)
+                    {
+                        var part = seg.EnumerateArray().FirstOrDefault();
+                        if (part.ValueKind == JsonValueKind.String)
+                            sb.Append(part.GetString());
+                    }
                 }
-                string tr = lineSb.ToString();
-                outLines.Add(string.IsNullOrWhiteSpace(tr) ? line : tr);
             }
-            result = string.Join("\n", outLines);
+            if (sb.Length > 0) result = sb.ToString();
         }
         catch { }
-
-        var dict = new (string En, string Zh)[]
-        {
-            ("QIANLINK GLOBAL", "錢鏈國際集團"),
-            ("Pay-In Accounts", "代收帳戶"),
-            ("Pay-Out Accounts", "代付帳戶"),
-            ("Stock + Mixed Fund Account", "股票 + 混合資金帳戶"),
-            ("Indian Accounts Needed", "急需印度銀行帳戶"),
-            ("Pure Gaming Fund", "純遊戲資金"),
-            ("Low minimum deposit required", "最低保證金門檻低"),
-            ("F2F Work Available", "支持面對面現場作業"),
-            ("Commission Available in both INR/USDT", "佣金支持盧比或泰達幣結算"),
-            ("Direct Company from China - Video Call Work Verification Available", "中國直營公司 — 支持視頻通話驗資作業"),
-            ("Deposit work only", "僅限保證金模式作業"),
-            ("Deposit Only", "僅限保證金模式"),
-            ("Deposit", "保證金"),
-            ("Account Manager", "客戶經理"),
-            ("Owner", "負責人"),
-            ("Small Finance Bank", "小型金融銀行"),
-            ("Small Finance", "小型金融"),
-            ("Gramin Bank", "農村銀行"),
-            ("Grameena Bank", "農村銀行"),
-            ("Corporate", "企業對公戶"),
-            ("Retail", "個人零售戶"),
-            ("with Bulk", "帶批量代付"),
-            ("Bulk mode", "批量模式"),
-            ("Bulk", "批量"),
-            ("above", "以上"),
-            ("Lakhs", "萬盧比"),
-            ("Lakh", "萬盧比"),
-            ("USDT", "泰達幣"),
-            ("INR", "印度盧比")
-        };
-        foreach (var (en, zh) in dict)
-            result = Regex.Replace(result, Regex.Escape(en), zh, RegexOptions.IgnoreCase);
 
         for (int i = 0; i < protectedMentions.Count; i++)
             result = Regex.Replace(result, $@"__\s*USER\s*{i}\s*__", protectedMentions.ElementAt(i), RegexOptions.IgnoreCase);
