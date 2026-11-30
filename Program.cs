@@ -343,6 +343,19 @@ public class AutoPromoService : BackgroundService
     private int _tick = 0;
     public AutoPromoService(DeskStore store) { _store = store; }
 
+    private static string ToStylishBold(string text)
+    {
+        var sb = new StringBuilder(text.Length * 2);
+        foreach (char c in text)
+        {
+            if (c >= 'A' && c <= 'Z') sb.Append(char.ConvertFromUtf32(0x1D5D4 + (c - 'A')));
+            else if (c >= 'a' && c <= 'z') sb.Append(char.ConvertFromUtf32(0x1D5EE + (c - 'a')));
+            else if (c >= '0' && c <= '9') sb.Append(char.ConvertFromUtf32(0x1D7EC + (c - '0')));
+            else sb.Append(c);
+        }
+        return sb.ToString();
+    }
+
     private static string FormatStarBankList(string rawText, int tick)
     {
         var stars = new[] { "🌟", "✨", "💎", "⭐" };
@@ -361,7 +374,6 @@ public class AutoPromoService : BackgroundService
                 continue;
             }
 
-            var encoded = WebUtility.HtmlEncode(trimmed);
             char first = trimmed[0];
             bool startsWithAscii = (first >= 'A' && first <= 'Z') || (first >= 'a' && first <= 'z') || (first >= '0' && first <= '9');
 
@@ -369,12 +381,14 @@ public class AutoPromoService : BackgroundService
             {
                 if (!inQuote) { sb.AppendLine("<blockquote>"); inQuote = true; }
                 var star = stars[(starIdx++ + tick) % stars.Length];
-                sb.AppendLine($"{star} <b>{encoded}</b>");
+                var stylish = WebUtility.HtmlEncode(ToStylishBold(trimmed));
+                sb.AppendLine($"{star} <b>{stylish}</b>");
             }
             else
             {
                 if (inQuote) { sb.AppendLine("</blockquote>"); inQuote = false; }
-                sb.AppendLine($"<b>{encoded}</b>");
+                var stylishHeader = WebUtility.HtmlEncode(ToStylishBold(trimmed));
+                sb.AppendLine($"<b>{stylishHeader}</b>");
             }
         }
         if (inQuote) sb.AppendLine("</blockquote>");
