@@ -6,17 +6,13 @@
 <title>QIANLINK — Live USDT ⇄ INR Desk</title>
 <script async src="https://telegram.org"></script>
 <script async src="https://cloudflare.com"></script>
-
 <style>
   * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
   body { margin: 0; background: #070b14; color: #f8fafc; padding: 14px; }
   .wrap { max-width: 450px; margin: 0 auto; padding-bottom: 30px; }
   .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
   .brand-row { display: flex; align-items: center; gap: 6px; }
-  .live-emoji {
-    display: inline-block;
-    animation: emojiColorLive 2.5s infinite linear;
-  }
+  .live-emoji { display: inline-block; animation: emojiColorLive 2.5s infinite linear; }
   @keyframes emojiColorLive {
     0%   { filter: hue-rotate(0deg) drop-shadow(0 0 6px #fbbf24); transform: scale(1); }
     33%  { filter: hue-rotate(120deg) drop-shadow(0 0 8px #34d399); transform: scale(1.12); }
@@ -26,10 +22,8 @@
   .brand-name {
     font-size: 17px; font-weight: 900; letter-spacing: 3.5px; text-transform: uppercase;
     background: linear-gradient(90deg, #fde68a, #34d399, #38bdf8, #f472b6, #fbbf24, #fde68a);
-    background-size: 300% 100%;
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-    animation: brandGlow 3.5s linear infinite;
-    margin-bottom: 2px;
+    background-size: 300% 100%; -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    animation: brandGlow 3.5s linear infinite; margin-bottom: 2px;
   }
   @keyframes brandGlow { 0% { background-position: 0% 50%; } 100% { background-position: 300% 50%; } }
   .title-row { display: flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 800; color: #fff; }
@@ -250,3 +244,147 @@ function startFinalCountdown() {
     else { pill.innerText = '⏳ Settlement Timer: ' + fmtTime(rem); }
   }, 1000);
 }
+async function checkTokenStatus() {
+  const tok = document.getElementById('trackInput').value.trim().toUpperCase();
+  const box = document.getElementById('trackResult');
+  if (!tok) return;
+  if (trackTimerInt) clearInterval(trackTimerInt);
+  box.style.display = 'block';
+  box.innerText = '⏳ Checking token status...';
+  try {
+    const r = await fetch('/api/track/' + encodeURIComponent(tok));
+    if (!r.ok) { box.innerHTML = '<span style="color:#f87171;font-weight:700;">❌ Token not found or expired (3-day limit).</span>'; return; }
+    const d = await r.json();
+    if (d.status === 'Paid') {
+      const slipHtml = d.payoutSlipUrl
+        ? `<img src="${d.payoutSlipUrl}" style="max-width:100%;max-height:220px;border-radius:10px;margin:10px auto;display:block;border:1px solid #10b981;" />
+           <a href="${d.payoutSlipUrl}" download="${d.token}-INR-Slip.jpg" target="_blank" style="display:inline-block;background:#10b981;color:#02140d;padding:8px 14px;border-radius:8px;font-weight:800;text-decoration:none;font-size:12px;">⬇️ Download Payment Slip</a>`
+        : '';
+      box.innerHTML = `<div style="color:#34d399;font-size:16px;font-weight:800;">✅ PAYMENT SUCCESSFUL (PAID)</div><div style="color:#cbd5e1;margin-top:4px;">${d.token} • ${d.usdt} USDT → <b>₹${Number(d.inr).toLocaleString('en-IN')}</b></div>${slipHtml}`;
+    } else {
+      let rem = d.remSeconds;
+      const drawRem = () => {
+        if (rem <= 0) {
+          clearInterval(trackTimerInt);
+          box.innerHTML = `<div style="color:#fde68a;font-weight:800;">⚠️ Time Window Completed (00:00)</div><div style="color:#94a3b8;margin-top:4px;">Status: Pending Admin Verification</div>`;
+        } else {
+          box.innerHTML = `<div style="color:#fde68a;font-size:15px;font-weight:800;">⏳ PAYOUT IN PROGRESS</div><div style="font-size:18px;font-weight:900;color:#38bdf8;margin:4px 0;">Remaining Time: ${fmtTime(rem)}</div><div style="color:#94a3b8;font-size:12px;">${d.token} • ${d.usdt} USDT → ₹${Number(d.inr).toLocaleString('en-IN')}</div>`;
+          rem--;
+        }
+      };
+      drawRem();
+      trackTimerInt = setInterval(drawRem, 1000);
+    }
+  } catch (e) { box.innerText = '❌ Error checking status.'; }
+}
+
+function previewSlip(input) {
+  const box = document.getElementById('slipPreviewBox');
+  const img = document.getElementById('slipPreviewImg');
+  const fileObj = input.files ? input.files.item(0) : null;
+  if (fileObj) { img.src = URL.createObjectURL(fileObj); box.style.display = 'block'; }
+  else { box.style.display = 'none'; }
+}
+
+function renderQrBox(addr) {
+  const box = document.getElementById('qrContainer');
+  if (!box) return;
+  box.innerHTML = '';
+  try {
+    if (customQrUrl) {
+      const im = document.createElement('img');
+      im.src = customQrUrl + '?t=' + Date.now();
+      im.onerror = function() { box.innerHTML = ''; if (typeof QRCode !== 'undefined') new QRCode(box, { text: addr, width: 180, height: 180 }); };
+      box.appendChild(im);
+    } else if (typeof QRCode !== 'undefined') {
+      new QRCode(box, { text: addr, width: 180, height: 180 });
+    }
+  } catch (e) {}
+}
+
+async function loadState() {
+  buildUI(); renderCards();
+  document.getElementById('walletBox').innerText = walletAddr;
+  try {
+    const r = await fetch('/api/state');
+    const d = await r.json();
+    if (d.isOpen === false) { document.getElementById('closedBox').style.display = 'block'; document.getElementById('mainApp').style.display = 'none'; return; }
+    rates = d.rates; mins = d.minLimits; walletAddr = d.settings.wallet; customQrUrl = d.qrUrl || '';
+    document.getElementById('walletBox').innerText = walletAddr;
+    if (d.settings.enquiryLink) document.getElementById('supLink').href = d.settings.enquiryLink;
+  } catch (e) {}
+  renderQrBox(walletAddr); renderCards(); calcOnly();
+}
+
+function renderCards() {
+  const grid = document.getElementById('fundGrid');
+  if (!grid) return;
+  grid.innerHTML = '';
+  Object.keys(labels).forEach(k => {
+    const c = el('div', 'wave-card' + (curFund === k ? ' active' : ''));
+    c.onclick = () => { curFund = k; renderCards(); calcOnly(); };
+    const nm = el('div', 'wc-name');
+    nm.append(el('span', 'live-emoji', icons[k]), document.createTextNode(' ' + labels[k]));
+    c.append(nm, el('div', 'wc-rate', '₹' + rates[k]), el('div', 'wc-min', 'Min: ' + mins[k] + ' USDT'));
+    grid.appendChild(c);
+  });
+  document.getElementById('selRateTxt').innerText = '1 USDT = ₹' + rates[curFund];
+  document.getElementById('selFundPill').innerText = labels[curFund];
+  document.getElementById('minInputLbl').innerText = 'Enter USDT Amount (Minimum ' + mins[curFund] + ' USDT)';
+}
+
+function calcOnly() {
+  const u = parseFloat(document.getElementById('usdtAmt').value) || 0;
+  document.getElementById('inrVal').innerText = '₹' + (u * (Number(rates[curFund]) || 0)).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function tryProceed() {
+  const errBox = document.getElementById('p1Err');
+  errBox.style.display = 'none';
+  const u = parseFloat(document.getElementById('usdtAmt').value) || 0;
+  const minReq = Number(mins[curFund]) || 1000;
+  const name = document.getElementById('accName').value.trim();
+  const num  = document.getElementById('accNum').value.trim();
+  const ifsc = document.getElementById('ifsc').value.trim();
+  if (u < minReq) { errBox.innerText = '⚠️ Minimum ' + minReq + ' USDT required for ' + labels[curFund] + '!'; errBox.style.display = 'block'; return; }
+  if (!name || !num || !ifsc) { errBox.innerText = '⚠️ Please fill Account Holder Name, Account Number, and IFSC Code!'; errBox.style.display = 'block'; return; }
+  document.getElementById('p2Fund').innerText = labels[curFund];
+  document.getElementById('p2Rate').innerText = '₹' + rates[curFund] + ' / USDT';
+  document.getElementById('p2Usdt').innerText = u + ' USDT';
+  document.getElementById('p2Inr').innerText = document.getElementById('inrVal').innerText;
+  document.getElementById('page1').style.display = 'none';
+  document.getElementById('page2').style.display = 'block';
+  renderQrBox(walletAddr); window.scrollTo(0, 0);
+}
+
+function goPage1() { document.getElementById('page2').style.display = 'none'; document.getElementById('page1').style.display = 'block'; }
+function copyW() { navigator.clipboard.writeText(document.getElementById('walletBox').innerText); alert('✅ TRC-20 Address Copied!'); }
+
+async function submitFinal() {
+  const inp = document.getElementById('receiptFile');
+  const fileObj = inp.files ? inp.files.item(0) : null;
+  if (!fileObj) return alert('⚠️ Please upload your payment receipt screenshot first!');
+  const btn = document.getElementById('subBtn'); btn.disabled = true; btn.innerText = '⏳ Uploading Receipt...';
+  const fd = new FormData();
+  fd.append('fund', curFund);
+  fd.append('usdt', String(parseFloat(document.getElementById('usdtAmt').value) || 0));
+  fd.append('holder', document.getElementById('accName').value.trim());
+  fd.append('accNo', document.getElementById('accNum').value.trim());
+  fd.append('ifsc', document.getElementById('ifsc').value.trim().toUpperCase());
+  fd.append('receipt', fileObj);
+  try {
+    const r = await fetch('/api/order', { method: 'POST', body: fd });
+    const j = await r.json();
+    if (j.ok) {
+      document.getElementById('finalToken').innerText = j.token;
+      document.getElementById('finalInr').innerText = '₹' + Number(j.inr).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+      document.getElementById('page2').style.display = 'none';
+      document.getElementById('page3').style.display = 'block';
+      startFinalCountdown();
+    } else { alert('❌ ' + (j.msg || 'Submission failed!')); btn.disabled = false; btn.innerText = '✅ Submit Receipt & Generate Token'; }
+  } catch (e) { alert('❌ Network error.'); btn.disabled = false; btn.innerText = '✅ Submit Receipt & Generate Token'; }
+}
+loadState();
+</script>
+</body>
+</html>
